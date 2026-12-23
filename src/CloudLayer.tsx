@@ -39,7 +39,7 @@ export default function CloudLayer({ weatherData }: CloudLayerProps) {
     // Real wind direction/speed drives the cloud deck's drift.
     const angle = (windDirection * Math.PI) / 180;
     const drift = Math.min(windSpeed / 40, 1) * delta * 0.6;
-    group.position.x += Math.sin(angle) * drift;
+    group.position.x += -Math.sin(angle) * drift;
     group.position.z += Math.cos(angle) * drift;
 
     if (group.position.x > DRIFT_BOUND) group.position.x = -DRIFT_BOUND;
@@ -61,3 +61,4 @@ export default function CloudLayer({ weatherData }: CloudLayerProps) {
     </group>
   );
 }
+

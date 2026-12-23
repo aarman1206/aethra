@@ -65,21 +65,21 @@ export default function WeatherPhysicsField({ weatherData }: WeatherPhysicsField
     [],
   );
 
-  useFrame(() => {
+  useFrame((_, delta) => {
     parcelRefs.current.forEach((body, index) => {
       if (!body) return;
 
       const position = body.translation();
-      const altitudeMeters = Math.max(position.y, 0) * ALTITUDE_SCALE;
+      const altitudeMeters = Math.max(position.y, 0) * ALTITUDE_SCALE + (weatherData.modelElevationMeters ?? 0);
       const wind = nearestLevelWind(levels, altitudeMeters, surfaceFallback);
       const angle = (wind.directionDeg * Math.PI) / 180;
       const windScale = Math.min(wind.speedKmh / 60, 1.4);
 
       body.applyImpulse(
         {
-          x: Math.sin(angle) * windScale * 0.02,
-          y: Math.max(0, base.gravityY + 0.55) * 0.004,
-          z: Math.cos(angle) * windScale * 0.02,
+          x: -Math.sin(angle) * windScale * 0.02 * Math.min(delta * 60, 2),
+          y: Math.max(0, base.gravityY + 0.55) * 0.004 * Math.min(delta * 60, 2),
+          z: Math.cos(angle) * windScale * 0.02 * Math.min(delta * 60, 2),
         },
         true,
       );
@@ -99,7 +99,7 @@ export default function WeatherPhysicsField({ weatherData }: WeatherPhysicsField
   });
 
   return (
-    <Physics gravity={[0, base.gravityY, 0]} timeStep="vary">
+    <Physics gravity={[0, base.gravityY, 0]} timeStep={1/60}>
       {parcels.map((parcel, index) => (
         <RigidBody
           key={index}
@@ -135,3 +135,4 @@ export default function WeatherPhysicsField({ weatherData }: WeatherPhysicsField
     </Physics>
   );
 }
+

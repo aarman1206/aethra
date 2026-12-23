@@ -1,160 +1,87 @@
-<div align="center">
-  <img src="https://raw.githubusercontent.com/lucide-icons/lucide/main/icons/globe.svg" width="120" height="120" alt="Aethra Logo" />
-  <h1>Aethra</h1>
-  <p><strong>Live weather and atmospheric data visualization in interactive 3D</strong></p>
-  <p><a href="https://aarman1206.github.io/aethra/">Live demo</a> · <a href="CONTRIBUTING.md">Contribute</a> · <a href="https://github.com/aarman1206/aethra/issues">Report an issue</a></p>
-  
-  <p>
-    <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green.svg?style=flat-square" alt="MIT license" /></a>
-    <a href="https://reactjs.org/"><img src="https://img.shields.io/badge/React-19-blue.svg?style=flat-square&logo=react" alt="React" /></a>
-    <a href="https://threejs.org/"><img src="https://img.shields.io/badge/Three.js-r184-black.svg?style=flat-square&logo=three.js" alt="Three.js" /></a>
-    <a href="https://docs.pmnd.rs/react-three-fiber"><img src="https://img.shields.io/badge/R3F-v9.6-purple.svg?style=flat-square" alt="React Three Fiber" /></a>
-    <a href="https://vitejs.dev/"><img src="https://img.shields.io/badge/Vite-v8.0-646CFF.svg?style=flat-square&logo=vite" alt="Vite" /></a>
-    <a href="https://www.typescriptlang.org/"><img src="https://img.shields.io/badge/TypeScript-5.7-3178C6.svg?style=flat-square&logo=typescript" alt="TypeScript" /></a>
-  </p>
-</div>
+# Aethra
 
-<br />
+**Interactive 3D weather and atmospheric data visualization.**
 
-**Aethra** is an interactive, real-time 3D weather visualization dashboard. Unlike standard 2D weather apps, Aethra combines browser-based 3D graphics, meteorological data, and simplified physics to visualize atmospheric conditions. 
+[Live demo](https://aarman1206.github.io/aethra/) · [Contribute](CONTRIBUTING.md) · [Report an issue](https://github.com/aarman1206/aethra/issues) · [MIT License](LICENSE)
 
-Search any city globally to experience an immersive vertical atmosphere "sounding," localized real-time precipitation particles, and a comprehensive data dashboard backed by top-tier meteorological sources.
+Aethra is a browser-based educational weather explorer built with React, TypeScript, Three.js and WebAssembly. Search a city or coordinates, or choose to share your approximate device location, then switch between a global Earth view and a detailed local atmospheric scene.
 
----
+## Features
 
-## ✨ Key Features
+- Interactive, textured Earth globe with a marker and camera focus for the selected location.
+- Local street (OpenStreetMap) or satellite (NASA GIBS) basemap, zoom, and recenter controls.
+- Pressure-level overlays, altitude labels, wind vectors, and a matching color legend.
+- Weather-code-driven rain, snow, fog, clouds and storms, with optional Rapier parcel and hail demonstrations.
+- Current conditions, daily maximum-temperature forecast, and separate NASA POWER readings.
+- Configurable automatic refresh, adaptive rendering quality, reduced-motion support and a data-only fallback.
+- Explicit geolocation permission, location disambiguation, stale-data messaging and resilient optional-provider requests.
 
-- **🌍 3D Interactive Globe:** A seamless `Three.js` globe featuring a static Level of Detail (LoD) view that dynamically transitions into localized weather effects based on your search.
-- **⛈️ Authentic Weather Phenomena:** Real-time rendering of rain, snow, fog, storms, and cloud coverage directly driven by the official WMO weather codes. No heuristics—just data.
-- **🛰️ NASA Satellite Integration:** Explore NASA POWER meteorological data alongside NASA GIBS satellite imagery.
-- **📊 Vertical Atmospheric Profiling:** Live readings of temperature, wind, and humidity plotted across 5 distinct pressure altitudes (1000 to 300 hPa).
-- **⚡ High-Performance Physics:** Powered by WebAssembly (`@react-three/rapier`) to calculate rigid-body physics like wind-shear forces and bouncing hail.
+## Getting started
 
-## 🛠️ Technology Stack
+Use Node.js 26 (the repository version and CI target), or supported Node.js 22.12+.
 
-| Layer | Technology |
-|---|---|
-| **Build Tool** | Vite 8 |
-| **Language** | TypeScript 5.7 (strict) |
-| **UI Framework** | React 19 |
-| **3D Rendering** | Three.js + `@react-three/fiber` |
-| **3D Helpers** | `@react-three/drei` (OrbitControls, Text, Line, Stars) |
-| **Physics** | `@react-three/rapier` (WebAssembly physics engine) |
-| **Post-Processing** | `@react-three/postprocessing` (Bloom) |
-| **Icons** | `lucide-react` |
-
-Aethra is a purely client-side static Single Page Application (SPA). It requires zero backend infrastructure, seamlessly fetching from three distinct external public APIs.
-
----
-
-## 🏗️ Architecture & Data Flow
-
-`src/api.ts` acts as the single source of truth for all external data. Calls are made in parallel via `Promise.allSettled` to:
-1. **Open-Meteo Current & Daily Forecast** (Weather codes, temps, humidity).
-2. **Open-Meteo Pressure Levels** (NWP model data).
-3. **NASA POWER** (Cross-checking validation).
-4. **Open-Meteo Geocoding** (City names to coordinates).
-
-### Core Interaction Diagram
-
-```mermaid
-flowchart TD
-    App["App.tsx\n(State + UI Panels)"]
-    API["api.ts\n(Fetch Engine)"]
-    Scene["Globe.tsx / WeatherScene.tsx\n(3D Canvas)"]
-    Code["weatherCode.ts\n(WMO Classifier)"]
-
-    App -->|Requests Data| API
-    API -->|Returns WeatherData| App
-    App -->|Props & Toggles| Scene
-
-    Scene --> Terrain["MapTerrain (OSM/NASA GIBS)"]
-    Scene --> Atmosphere["AtmosphereProfile (Altitudes)"]
-    Scene --> Physics["Rapier Physics / Particles"]
-    
-    Scene -.-> Code
-```
-
-> **Design Pattern Note:** 
-> Components in Aethra are **self-gating**. Instead of massive conditional trees, the scene mounts every phenomenon layer. Each layer internally evaluates the `classifyWeatherCode()` result and returns `null` if its condition isn't met (e.g., `SnowLayer` only renders for snow codes).
-
----
-
-## 📂 Repository Structure
-
-| File | Role |
-|---|---|
-| `main.tsx` | React initialization and StrictMode wrapper. |
-| `App.tsx` | Global state, API orchestration, and dashboard UI layout. |
-| `Globe.tsx` | The central 3D globe, containing localized dynamic weather effects and texture loaders. |
-| `api.ts` | External API handlers and strict TypeScript interfaces (`WeatherData`, `AtmosphericLevel`). |
-| `weatherCode.ts` | WMO numerical code to `PhenomenonCategory` mapper. |
-| `MapTerrain.tsx` | Handles basemap texturing (OpenStreetMap or NASA GIBS) with date-fallback logic. |
-| `AtmosphereProfile.tsx` | Renders the 5 real pressure-level planes, complete with wind arrows and readouts. |
-| `Physics & Layers` | Files like `RainLayer.tsx`, `SnowLayer.tsx`, and `HailLayer.tsx` that drive the visual phenomena. |
-| `index.css` | The complete design system for panels, the toolbar, and the dynamic drawer. |
-
----
-
-## 🚀 Getting Started
-
-### Prerequisites
-- Node.js 26 (the version used by the GitHub Pages deployment workflow)
-- npm (the repository includes a committed `package-lock.json`)
-- If you use nvm, run `nvm install && nvm use` inside the cloned repository before installing dependencies.
-- A browser with WebGL support and an internet connection for external weather data and imagery
-
-### Installation
 ```bash
-# Clone the repository
 git clone https://github.com/aarman1206/aethra.git
-
-# Navigate into the project
 cd aethra
-
-# Install locked dependencies
 npm ci
-
-# Start the development server
 npm run dev
 ```
 
-### Building for Production
+If using nvm, run `nvm install && nvm use` before `npm ci`. Open the URL printed by Vite. WebGL and internet connectivity are required for full visualization; the dashboard can still display data if 3D rendering fails.
+
+## Verification
+
 ```bash
-# Check the code
 npm run lint
-
-# Build the optimized static bundle
+npm test
 npm run build
-
-# Preview the production build locally
+npx playwright install chromium
+npm run test:browser
 npm run preview
 ```
 
-Open the URL printed by Vite. The project uses `/aethra/` as its deployment base for GitHub Pages. For deployment at another path, adjust `base` in `vite.config.ts` accordingly.
+The browser tests mock external data sources to remain reproducible. Use `CHROMIUM_EXECUTABLE_PATH` if using an existing Chromium installation. GitHub Actions runs lint, tests, build and dependency checks; pull requests additionally run browser smoke tests.
 
----
+Vite uses a relative deployment base so the generated bundle works under GitHub Pages, a root deployment, or the optional local Python preview server.
 
-## ⚖️ Scientific Constraints & Transparency
+## Architecture
 
-Aethra is an educational visualization, not an operational forecast or emergency-warning service. Its rendering operates within browser and data-source limitations:
-- **Simplified Simulation**: It utilizes 5 standard pressure levels instead of a full continuous reanalysis grid, applying rigid-body physics in place of full computational fluid dynamics (CFD).
-- **Satellite Data**: NASA GIBS satellite imagery uses a daily composite, with intelligent fallback logic to the most recent viable date.
-- **Data Segregation**: NASA POWER data is strictly presented in its own cross-check panel, separate from the primary Open-Meteo pipeline.
+```mermaid
+flowchart TD
+    App[App: dashboard and controls] --> State[useWeather: selected location and requests]
+    State --> API[Weather API validation and time handling]
+    API --> OM[Open-Meteo]
+    API --> NASA[NASA POWER]
+    App --> Scene[WeatherScene]
+    Scene --> Globe[Global view]
+    Scene --> Local[Lazy-loaded local view]
+    Local --> Map[Street or satellite basemap]
+    Local --> Overlay[Pressure levels and weather effects]
+    Local --> Physics[Optional lazy-loaded Rapier physics]
+```
+
+## Scientific limitations and privacy
+
+- This is a visualization and educational project, **not an operational forecast or emergency-warning service**.
+- Local atmosphere geometry is vertically exaggerated. Pressure heights are reported above sea level; below-surface and missing levels are omitted rather than fabricated.
+- Cloud colors are an illustrative proxy based on surface cloud cover and level humidity. Surface precipitation is shown uniformly, not as measured precipitation at each pressure level.
+- Rigid-body motions and visual weather effects are approximations, not full fluid dynamics or measured individual particles.
+- Weather and model timestamps are presented separately; NASA POWER requests use UTC. Satellite imagery may be delayed or missing, so recent available dates are tried before falling back to street tiles.
+- Selecting a location sends its coordinates to external meteorological and map providers. Device geolocation is optional and only requested when the location button is pressed.
 
 ## Contributing
 
-Bug reports, documentation improvements, accessibility work, performance measurements, and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for local setup and review guidelines, and [ROADMAP.md](ROADMAP.md) for possible areas of future work.
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [ROADMAP.md](ROADMAP.md). Contributions to data correctness, performance, accessibility and reproducible testing are welcome.
 
 ## License and attribution
 
-Aethra’s original project code is available under the [MIT License](LICENSE). Third-party libraries, imagery, map tiles, icons, and external datasets retain their own licenses and service terms.
+Original Aethra project code is under the [MIT License](LICENSE). Third-party libraries, imagery, map tiles, icons, and external datasets retain their own licenses and service terms.
 
-- [Open-Meteo](https://open-meteo.com/) — weather forecasts, pressure levels, and geocoding.
-- [NASA POWER](https://power.larc.nasa.gov/) — meteorological cross-check data.
-- [NASA GIBS](https://www.earthdata.nasa.gov/data/tools/gibs) — satellite imagery.
-- [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) — map data and tiles, subject to the applicable attribution and usage requirements.
-- [Three.js](https://github.com/mrdoob/three.js) — rendering library and externally loaded example Earth textures.
-- [Lucide](https://lucide.dev/) — icons; other included dependencies retain their respective licenses.
+- [Open-Meteo](https://open-meteo.com/): forecasts, pressure levels and geocoding.
+- [NASA POWER](https://power.larc.nasa.gov/): meteorological cross-check data.
+- [NASA GIBS](https://www.earthdata.nasa.gov/data/tools/gibs): MODIS satellite imagery.
+- [OpenStreetMap contributors](https://www.openstreetmap.org/copyright): map data and tiles, subject to applicable usage requirements.
+- [Three.js](https://github.com/mrdoob/three.js): rendering and externally loaded example Earth textures.
+- [Lucide](https://lucide.dev/): icons.
 
-Check each provider’s terms before redistributing their assets or data.
+Check provider terms before redistributing assets or data.

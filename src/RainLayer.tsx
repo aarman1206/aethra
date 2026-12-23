@@ -2,7 +2,7 @@ import { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { WeatherData } from './api';
-import { classifyWeatherCode, isRainy } from './weatherCode';
+import { classifyWeatherCode, isRainy, isThunderstorm } from './weatherCode';
 
 const rainVertexShader = `
   uniform float time;
@@ -17,7 +17,7 @@ const rainVertexShader = `
 
   void main() {
     float angle = radians(windDirection);
-    vec2 windVec = vec2(sin(angle), cos(angle)) * windSpeed * 0.04;
+    vec2 windVec = vec2(-sin(angle), cos(angle)) * windSpeed * 0.04;
 
     vec3 pos = position;
     float speed = fallSpeedBase + randomSeed * 3.0;
@@ -31,7 +31,7 @@ const rainVertexShader = `
     vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
     gl_PointSize = pointSize * (30.0 / -mvPosition.z);
 
-    float edgeFade = smoothstep(20.0, 10.0, max(abs(pos.x), abs(pos.z)));
+    float edgeFade = 1.0 - smoothstep(10.0, 20.0, max(abs(pos.x), abs(pos.z)));
     float heightFade = smoothstep(0.0, 2.0, pos.y);
     vAlpha = edgeFade * heightFade * (0.2 + randomSeed * 0.4);
 
@@ -52,8 +52,11 @@ const rainFragmentShader = `
   }
 `;
 
+import type { Quality } from "./WeatherScene";
+
 interface RainLayerProps {
   weatherData: WeatherData;
+  quality: Quality;
 }
 
 // Real per-category tuning: drizzle is finer/slower, freezing rain is tinted
@@ -69,15 +72,15 @@ function rainStyleFor(category: string) {
   }
 }
 
-export default function RainLayer({ weatherData }: RainLayerProps) {
+export default function RainLayer({ weatherData, quality }: RainLayerProps) {
   const materialRef = useRef<THREE.ShaderMaterial>(null);
   const { precipitation, wind_direction_10m: windDirection, wind_speed_10m: windSpeed, weather_code: weatherCode } = weatherData.current;
   const { category } = classifyWeatherCode(weatherCode);
 
   const particleCount = useMemo(() => {
-    if (!isRainy(category) || precipitation <= 0.02) return 0;
-    return Math.min(350 + precipitation * 450, 4500);
-  }, [category, precipitation]);
+    if ((!isRainy(category) && !isThunderstorm(category)) || precipitation <= 0.02) return 0;
+    return Math.floor(Math.min(350 + precipitation * 450, quality === "low" ? 600 : quality === "balanced" ? 2000 : 4500));
+  }, [category, precipitation, quality]);
 
   const [positions, seeds] = useMemo(() => {
     const pos = new Float32Array(Math.max(particleCount, 1) * 3);
@@ -131,3 +134,4 @@ export default function RainLayer({ weatherData }: RainLayerProps) {
     </points>
   );
 }
+

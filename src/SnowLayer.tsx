@@ -15,7 +15,7 @@ const snowVertexShader = `
 
   void main() {
     float angle = radians(windDirection);
-    vec2 windVec = vec2(sin(angle), cos(angle)) * windSpeed * 0.03;
+    vec2 windVec = vec2(-sin(angle), cos(angle)) * windSpeed * 0.03;
 
     vec3 pos = position;
     float fallSpeed = 1.2 + randomSeed * 1.3;
@@ -31,7 +31,7 @@ const snowVertexShader = `
     vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
     gl_PointSize = 3.2 * (30.0 / -mvPosition.z);
 
-    float edgeFade = smoothstep(20.0, 10.0, max(abs(pos.x), abs(pos.z)));
+    float edgeFade = 1.0 - smoothstep(10.0, 20.0, max(abs(pos.x), abs(pos.z)));
     float heightFade = smoothstep(0.0, 2.0, pos.y);
     vAlpha = edgeFade * heightFade * (0.5 + randomSeed * 0.5);
 
@@ -51,19 +51,22 @@ const snowFragmentShader = `
   }
 `;
 
+import type { Quality } from "./WeatherScene";
+
 interface SnowLayerProps {
   weatherData: WeatherData;
+  quality: Quality;
 }
 
-export default function SnowLayer({ weatherData }: SnowLayerProps) {
+export default function SnowLayer({ weatherData, quality }: SnowLayerProps) {
   const materialRef = useRef<THREE.ShaderMaterial>(null);
   const { precipitation, wind_direction_10m: windDirection, wind_speed_10m: windSpeed, weather_code: weatherCode } = weatherData.current;
   const { category } = classifyWeatherCode(weatherCode);
 
   const particleCount = useMemo(() => {
     if (!isSnowy(category)) return 0;
-    return Math.min(600 + precipitation * 500, 5000);
-  }, [category, precipitation]);
+    return Math.floor(Math.min(600 + precipitation * 500, quality === "low" ? 600 : quality === "balanced" ? 2000 : 5000));
+  }, [category, precipitation, quality]);
 
   const [positions, seeds] = useMemo(() => {
     const pos = new Float32Array(Math.max(particleCount, 1) * 3);
@@ -111,3 +114,4 @@ export default function SnowLayer({ weatherData }: SnowLayerProps) {
     </points>
   );
 }
+

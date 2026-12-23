@@ -1,178 +1,78 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { useFrame } from '@react-three/fiber';
+import { useEffect, useMemo, useState } from 'react';
 import * as THREE from 'three';
 import type { WeatherData } from './api';
-import { lat2tile, lon2tile } from './tileMath';
+import { fractionalTile, wrapTileX, clampTileY } from './tileMath';
 
 export type BasemapMode = 'streets' | 'satellite';
-
 interface MapTerrainProps {
-  weatherData: WeatherData;
-  mapCenter?: { lat: number; lon: number } | null;
-  mapZoom?: number;
-  basemap?: BasemapMode;
-  onSatelliteStatusChange?: (status: { loading: boolean; date: string | null; failed: boolean }) => void;
+  weatherData:WeatherData; mapCenter?:{lat:number;lon:number}|null; mapZoom?:number; basemap?:BasemapMode;
+  onSatelliteStatusChange?:(s:{loading:boolean;date:string|null;failed:boolean})=>void;
 }
-
-const TILE_GRID = 5;
-const TILE_SIZE = 256;
-const SATELLITE_MAX_ZOOM = 8;
-const SATELLITE_DATE_LOOKBACK_DAYS = 6;
-
-const formatISODate = (date: Date) => date.toISOString().slice(0, 10);
-
-const buildTileCoords = (centerX: number, centerY: number) =>
-  Array.from({ length: TILE_GRID * TILE_GRID }, (_, index) => ({
-    x: centerX + (index % TILE_GRID) - Math.floor(TILE_GRID / 2),
-    y: centerY + Math.floor(index / TILE_GRID) - Math.floor(TILE_GRID / 2),
-  }));
-
-const buildCanvasFromTiles = (tileTextures: THREE.Texture[]) => {
-  const canvas = document.createElement('canvas');
-  canvas.width = TILE_SIZE * TILE_GRID;
-  canvas.height = TILE_SIZE * TILE_GRID;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('Could not create canvas for map tiles');
-
-  tileTextures.forEach((tex, index) => {
-    const img = tex.image as HTMLImageElement | HTMLCanvasElement | ImageBitmap | undefined;
-    if (img) {
-      const px = (index % TILE_GRID) * TILE_SIZE;
-      const py = Math.floor(index / TILE_GRID) * TILE_SIZE;
-      ctx.drawImage(img, px, py, TILE_SIZE, TILE_SIZE);
+const GRID=3, SIZE=256, PLANE=44;
+async function loadImage(url:string, parent:AbortSignal):Promise<ImageBitmap> {
+  const controller=new AbortController();
+  const stop=()=>controller.abort();
+  if(parent.aborted)stop();else parent.addEventListener('abort',stop,{once:true});
+  const timeout=setTimeout(stop,8000);
+  try {
+    const response=await fetch(url,{signal:controller.signal});
+    if(!response.ok)throw new Error('Map imagery unavailable');
+    const bitmap=await createImageBitmap(await response.blob());
+    if(parent.aborted){bitmap.close();throw new Error('Cancelled');}
+    return bitmap;
+  } finally {clearTimeout(timeout);parent.removeEventListener('abort',stop);}
+}
+export default function MapTerrain({weatherData,mapCenter,mapZoom=12,basemap='streets',onSatelliteStatusChange}:MapTerrainProps) {
+  const [texture,setTexture]=useState<THREE.CanvasTexture|null>(null);
+  const lat=mapCenter?.lat??weatherData.latitude,lon=mapCenter?.lon??weatherData.longitude;
+  const zoom=basemap==='satellite'?Math.min(mapZoom,8):mapZoom;
+  const fractional=fractionalTile(lat,lon,zoom),cx=Math.floor(fractional.x),cy=Math.floor(fractional.y);
+  const grid=useMemo(()=>Array.from({length:GRID*GRID},(_,i)=>({
+    x:wrapTileX(cx+i%GRID-1,zoom),y:clampTileY(cy+Math.floor(i/GRID)-1,zoom),
+  })),[cx,cy,zoom]);
+  useEffect(()=>{
+    const controller=new AbortController(),signal=controller.signal;
+    let activeTexture:THREE.CanvasTexture|null=null;
+    setTexture(null);
+    async function composite(urlFor:(x:number,y:number)=>string) {
+      const images=await Promise.allSettled(grid.map(({x,y})=>loadImage(urlFor(x,y),signal)));
+      const canvas=document.createElement('canvas');canvas.width=GRID*SIZE;canvas.height=GRID*SIZE;
+      const ctx=canvas.getContext('2d');
+      try {
+        if(signal.aborted||!ctx||images[4].status!=='fulfilled')return null;
+        ctx.fillStyle='#0b1726';ctx.fillRect(0,0,canvas.width,canvas.height);
+        images.forEach((item,i)=>{if(item.status==='fulfilled')ctx.drawImage(item.value,i%GRID*SIZE,Math.floor(i/GRID)*SIZE,SIZE,SIZE);});
+        const tex=new THREE.CanvasTexture(canvas);tex.colorSpace=THREE.SRGBColorSpace;
+        return tex;
+      } finally {images.forEach(item=>{if(item.status==='fulfilled')item.value.close();});}
     }
-    tex.dispose();
-  });
-
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.wrapS = THREE.ClampToEdgeWrapping;
-  texture.wrapT = THREE.ClampToEdgeWrapping;
-  texture.needsUpdate = true;
-  return texture;
-};
-
-export default function MapTerrain({
-  weatherData,
-  mapCenter,
-  mapZoom = 12,
-  basemap = 'streets',
-  onSatelliteStatusChange,
-}: MapTerrainProps) {
-  const markerRef = useRef<THREE.Mesh>(null);
-  const [mapTexture, setMapTexture] = useState<THREE.Texture | null>(null);
-
-  const lat = mapCenter?.lat ?? weatherData.latitude;
-  const lon = mapCenter?.lon ?? weatherData.longitude;
-
-  const effectiveZoom = basemap === 'satellite' ? Math.min(mapZoom, SATELLITE_MAX_ZOOM) : mapZoom;
-  const centerTileX = lon2tile(lon, effectiveZoom);
-  const centerTileY = lat2tile(lat, effectiveZoom);
-
-  const tileCoords = useMemo(
-    () => buildTileCoords(centerTileX, centerTileY),
-    [centerTileX, centerTileY],
-  );
-
-  useEffect(() => {
-    let cancelled = false;
-    const loader = new THREE.TextureLoader();
-    loader.setCrossOrigin('anonymous');
-
-    const loadStreets = () => {
-      Promise.all(
-        tileCoords.map(({ x, y }) => loader.loadAsync(`https://tile.openstreetmap.org/${effectiveZoom}/${x}/${y}.png`)),
-      )
-        .then((tileTextures) => {
-          if (cancelled) return;
-          setMapTexture(buildCanvasFromTiles(tileTextures));
-        })
-        .catch((err) => {
-          console.error('Failed to load OpenStreetMap tiles:', err);
-          if (!cancelled) setMapTexture(null);
-        });
-    };
-
-    const loadSatellite = async () => {
-      onSatelliteStatusChange?.({ loading: true, date: null, failed: false });
-      const centerX = centerTileX;
-      const centerY = centerTileY;
-
-      for (let daysBack = 1; daysBack <= SATELLITE_DATE_LOOKBACK_DAYS; daysBack += 1) {
-        const candidateDate = new Date();
-        candidateDate.setUTCDate(candidateDate.getUTCDate() - daysBack);
-        const dateStr = formatISODate(candidateDate);
-        const probeUrl = `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/MODIS_Terra_CorrectedReflectance_TrueColor/default/${dateStr}/GoogleMapsCompatible_Level9/${effectiveZoom}/${centerY}/${centerX}.jpg`;
-
-        try {
-          await loader.loadAsync(probeUrl);
-          if (cancelled) return;
-
-          const tileTextures = await Promise.all(
-            tileCoords.map(({ x, y }) =>
-              loader.loadAsync(
-                `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/MODIS_Terra_CorrectedReflectance_TrueColor/default/${dateStr}/GoogleMapsCompatible_Level9/${effectiveZoom}/${y}/${x}.jpg`,
-              ),
-            ),
-          );
-          if (cancelled) return;
-
-          setMapTexture(buildCanvasFromTiles(tileTextures));
-          onSatelliteStatusChange?.({ loading: false, date: dateStr, failed: false });
-          return;
-        } catch {
-          // Try an earlier date; imagery may be missing due to cloud masking or orbit gaps.
+    const install=(tex:THREE.CanvasTexture|null)=>{if(signal.aborted){tex?.dispose();return;}activeTexture?.dispose();activeTexture=tex;setTexture(tex);};
+    async function load(){
+      if(basemap==='satellite'){
+        onSatelliteStatusChange?.({loading:true,date:null,failed:false});
+        // Try at most three recent dates; a missing central tile triggers the next date.
+        for(let i=1;i<=3;i++){
+          const date=new Date();date.setUTCDate(date.getUTCDate()-i);
+          const stamp=date.toISOString().slice(0,10);
+          const tex=await composite((x,y)=>`https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/MODIS_Terra_CorrectedReflectance_TrueColor/default/${stamp}/GoogleMapsCompatible_Level9/${zoom}/${y}/${x}.jpg`);
+          if(signal.aborted){tex?.dispose();return;}
+          if(tex){install(tex);onSatelliteStatusChange?.({loading:false,date:stamp,failed:false});return;}
         }
-      }
-
-      if (!cancelled) {
-        console.error('NASA GIBS satellite imagery unavailable for this location; falling back to streets.');
-        onSatelliteStatusChange?.({ loading: false, date: null, failed: true });
-        loadStreets();
-      }
-    };
-
-    if (basemap === 'satellite') {
-      loadSatellite();
-    } else {
-      loadStreets();
+        if(signal.aborted)return;
+        onSatelliteStatusChange?.({loading:false,date:null,failed:true});
+      } else onSatelliteStatusChange?.({loading:false,date:null,failed:false});
+      install(await composite((x,y)=>`https://tile.openstreetmap.org/${zoom}/${x}/${y}.png`));
     }
-
-    return () => {
-      cancelled = true;
-    };
-  }, [basemap, centerTileX, centerTileY, effectiveZoom, tileCoords, onSatelliteStatusChange]);
-
-  useFrame((state) => {
-    if (markerRef.current) {
-      markerRef.current.position.y = 0.8 + Math.sin(state.clock.elapsedTime * 2) * 0.06;
-    }
-  });
-
-  const markerPosition = [0, 0.8, 0] as [number, number, number];
-
-  return (
-    <group>
-      <mesh rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[44, 44, 160, 160]} />
-        {mapTexture ? (
-          <meshBasicMaterial map={mapTexture} toneMapped={false} />
-        ) : (
-          <meshStandardMaterial color="#0b1726" />
-        )}
-      </mesh>
-
-      <mesh ref={markerRef} position={markerPosition}>
-        <sphereGeometry args={[0.35, 24, 24]} />
-        <meshBasicMaterial color="#00e5ff" />
-      </mesh>
-
-      <mesh position={markerPosition}>
-        <cylinderGeometry args={[0.025, 0.025, 1.6, 16]} />
-        <meshBasicMaterial color="#ff4f7d" />
-      </mesh>
-
-      <gridHelper args={[44, 10, '#1b82ad', '#173445']} position={[0, 0.025, 0]} />
-    </group>
-  );
+    void load().catch(()=>{if(!signal.aborted){install(null);onSatelliteStatusChange?.({loading:false,date:null,failed:basemap==='satellite'});}});
+    return ()=>{controller.abort();activeTexture?.dispose();};
+  },[basemap,grid,zoom,onSatelliteStatusChange]);
+  const markerX=(fractional.x-cx-0.5)*PLANE/GRID,markerZ=(fractional.y-cy-0.5)*PLANE/GRID;
+  return <group>
+    <mesh rotation={[-Math.PI/2,0,0]} position={[0,-0.02,0]}>
+      <planeGeometry args={[PLANE,PLANE]}/>
+      <meshBasicMaterial map={texture} color={texture?'#ffffff':'#0b1726'} toneMapped={false}/>
+    </mesh>
+    <mesh position={[markerX,0.36,markerZ]}><sphereGeometry args={[0.32,16,16]}/><meshBasicMaterial color="#00e5ff"/></mesh>
+    <gridHelper args={[PLANE,12,'#1b82ad','#173445']} position={[0,0.025,0]}/>
+  </group>;
 }

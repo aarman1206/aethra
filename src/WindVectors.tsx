@@ -20,7 +20,7 @@ const vectorVertexShader = `
   void main() {
     // Basic wind vector from data
     float angle = radians(windDirection);
-    vec3 baseDir = vec3(sin(angle), 0.0, cos(angle));
+    vec3 baseDir = vec3(-sin(angle), 0.0, cos(angle));
     
     // Add only light turbulence so vectors still read as wind direction
     float noise = sin(offset.x * 0.25 + time * 0.4) * cos(offset.z * 0.25 + time * 0.4) * 0.12;
@@ -56,7 +56,7 @@ const vectorVertexShader = `
     vec3 colorLow = vec3(0.0, 0.5, 1.0); // Blue
     vec3 colorHigh = vec3(1.0, 0.0, 0.2); // Red
     
-    vColor = mix(colorLow, colorHigh, heightMix + (windSpeed / 50.0));
+    vColor = mix(colorLow, colorHigh, clamp(heightMix + (windSpeed / 50.0), 0.0, 1.0));
     
     gl_Position = projectionMatrix * modelViewMatrix * vec4(finalPos + transformed, 1.0);
   }
@@ -124,3 +124,4 @@ export default function WindVectors({ weatherData }: WindVectorsProps) {
     </instancedMesh>
   );
 }
+

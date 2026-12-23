@@ -109,7 +109,7 @@ const stormFragmentShader = `
     float alpha = (0.3 + rim * 0.7) * (0.8 + intensity * 0.2);
     
     // Fade out at extreme top/bottom
-    alpha *= smoothstep(-6.0, -4.0, vPosition.y) * smoothstep(6.0, 4.0, vPosition.y);
+    alpha *= smoothstep(-6.0, -4.0, vPosition.y) * (1.0 - smoothstep(4.0, 6.0, vPosition.y));
     
     gl_FragColor = vec4(finalColor, alpha);
   }
@@ -166,3 +166,4 @@ export default function StormCell({ weatherData }: StormCellProps) {
     </group>
   );
 }
+
