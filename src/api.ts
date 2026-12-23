@@ -1,3 +1,6 @@
+import { finiteNumber, nearestUtcHourIndex, localTimestampToUtc } from './weatherModel.ts';
+import type { Location } from './weatherModel.ts';
+
 export interface NASAWeatherData {
   temperature_2m?: number;
   wind_speed_10m?: number;
@@ -7,7 +10,6 @@ export interface NASAWeatherData {
   surface_pressure?: number;
   timestamp?: string;
 }
-
 export interface AtmosphericLevel {
   pressureHPa: number;
   altitudeMeters: number;
@@ -17,196 +19,153 @@ export interface AtmosphericLevel {
   humidityPercent: number;
 }
 
+const CURRENT_FIELDS = [
+  'temperature_2m', 'wind_speed_10m', 'wind_direction_10m', 'relative_humidity_2m',
+  'precipitation', 'surface_pressure', 'cloud_cover', 'weather_code', 'is_day',
+] as const;
+type Current = Record<(typeof CURRENT_FIELDS)[number], number>;
 export interface WeatherData {
   latitude: number;
   longitude: number;
   nasa?: NASAWeatherData;
   atmosphere: AtmosphericLevel[];
-  current: {
-    temperature_2m: number;
-    wind_speed_10m: number;
-    wind_direction_10m: number;
-    relative_humidity_2m: number;
-    precipitation: number;
-    surface_pressure: number;
-    cloud_cover: number;
-    weather_code: number;
-    is_day: number;
-  };
-  daily: {
-    time: string[];
-    temperature_2m_max: number[];
-  };
+  current: Current;
+  daily: { time: string[]; temperature_2m_max: (number | null)[] };
+  observedAt: string | null;
+  fetchedAt: number;
+  timezone: string;
+  modelElevationMeters: number | null;
+}
+const PRESSURE_LEVELS = [1000, 850, 700, 500, 300] as const;
+type UnknownRecord = Record<string, unknown>;
+const record = (v: unknown): UnknownRecord =>
+  v && typeof v === 'object' && !Array.isArray(v) ? v as UnknownRecord : {};
+
+export async function fetchJson(url: string, signal?: AbortSignal, timeout = 10000): Promise<unknown> {
+  const controller = new AbortController();
+  const stop = () => controller.abort(signal?.reason);
+  if (signal?.aborted) stop();
+  else signal?.addEventListener('abort', stop, { once: true });
+  const timer = setTimeout(() => controller.abort(new Error('Request timed out')), timeout);
+  try {
+    const response = await fetch(url, { signal: controller.signal });
+    if (!response.ok) throw new Error(`Weather service returned HTTP ${response.status}`);
+    return await response.json();
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', stop);
+  }
 }
 
-interface NASAResponse {
-  properties?: {
-    parameter?: Record<string, Record<string, number | string | null>>;
+function parseCurrent(value: unknown): Current {
+  const source = record(value);
+  const current = {} as Current;
+  for (const key of CURRENT_FIELDS) {
+    const value = source[key];
+    if (!finiteNumber(value)) throw new Error(`Weather service did not provide ${key}`);
+    current[key] = value;
+  }
+  return current;
+}
+
+export function parsePressureProfile(payload: unknown, now = Date.now()): AtmosphericLevel[] {
+  const hourly = record(record(payload).hourly);
+  if (!Array.isArray(hourly.time)) return [];
+  const index = nearestUtcHourIndex(hourly.time.filter((t): t is string => typeof t === 'string'), now);
+  if (index < 0 || !hourly.time.every(t => typeof t === 'string')) return [];
+  const read = (key: string) => {
+    const values = hourly[key];
+    return Array.isArray(values) && finiteNumber(values[index]) ? values[index] as number : undefined;
   };
-}
-
-interface CitySearchResult {
-  id?: number;
-  name: string;
-  latitude: number;
-  longitude: number;
-  country?: string;
-  admin1?: string;
-}
-
-const PRESSURE_LEVELS_HPA = [1000, 850, 700, 500, 300] as const;
-
-interface OpenMeteoCurrentResponse {
-  current: WeatherData['current'];
-  daily: WeatherData['daily'];
-}
-
-interface OpenMeteoPressureResponse {
-  hourly: {
-    time: string[];
-    [key: string]: string[] | number[];
-  };
-}
-
-const formatPowerDate = (date: Date) => {
-  const year = date.getUTCFullYear();
-  const month = `${date.getUTCMonth() + 1}`.padStart(2, '0');
-  const day = `${date.getUTCDate()}`.padStart(2, '0');
-  return `${year}${month}${day}`;
-};
-
-// NASA POWER uses -999 (and similar large negative sentinels) to mark missing data.
-const isValidPowerValue = (value: unknown): value is number =>
-  typeof value === 'number' && Number.isFinite(value) && value > -900;
-
-const latestFiniteValue = (series?: Record<string, number | string | null>) => {
-  if (!series) return undefined;
-
-  const latestEntry = Object.entries(series)
-    .filter(([, value]) => isValidPowerValue(value))
-    .sort(([a], [b]) => a.localeCompare(b))
-    .at(-1);
-
-  return latestEntry ? { timestamp: latestEntry[0], value: latestEntry[1] as number } : undefined;
-};
-
-const fetchNASAWeather = async (lat: number, lon: number): Promise<NASAWeatherData | undefined> => {
-  const end = new Date();
-  const start = new Date(end);
-  start.setUTCDate(end.getUTCDate() - 1);
-
-  const parameters = ['T2M', 'RH2M', 'WS10M', 'WD10M', 'PRECTOTCORR', 'PS'].join(',');
-  const url = `https://power.larc.nasa.gov/api/temporal/hourly/point?parameters=${parameters}&community=RE&longitude=${lon}&latitude=${lat}&start=${formatPowerDate(start)}&end=${formatPowerDate(end)}&format=JSON`;
-
-  const response = await fetch(url);
-  if (!response.ok) return undefined;
-
-  const data = (await response.json()) as NASAResponse;
-  const parameter = data.properties?.parameter;
-  if (!parameter) return undefined;
-
-  const temperature = latestFiniteValue(parameter.T2M);
-  const humidity = latestFiniteValue(parameter.RH2M);
-  const windSpeed = latestFiniteValue(parameter.WS10M);
-  const windDirection = latestFiniteValue(parameter.WD10M);
-  const precipitation = latestFiniteValue(parameter.PRECTOTCORR);
-  const pressure = latestFiniteValue(parameter.PS);
-
-  return {
-    temperature_2m: temperature?.value,
-    relative_humidity_2m: humidity?.value,
-    wind_speed_10m: windSpeed?.value,
-    wind_direction_10m: windDirection?.value,
-    precipitation: precipitation?.value,
-    surface_pressure: pressure?.value,
-    timestamp: temperature?.timestamp ?? humidity?.timestamp ?? windSpeed?.timestamp,
-  };
-};
-
-const nearestHourIndex = (times: string[]) => {
-  const now = Date.now();
-  let bestIndex = 0;
-  let bestDiff = Infinity;
-  times.forEach((time, index) => {
-    const diff = Math.abs(new Date(time).getTime() - now);
-    if (diff < bestDiff) {
-      bestDiff = diff;
-      bestIndex = index;
-    }
+  return PRESSURE_LEVELS.flatMap(pressureHPa => {
+    const altitudeMeters = read(`geopotential_height_${pressureHPa}hPa`);
+    const temperatureC = read(`temperature_${pressureHPa}hPa`);
+    const windSpeedKmh = read(`wind_speed_${pressureHPa}hPa`);
+    const windDirectionDeg = read(`wind_direction_${pressureHPa}hPa`);
+    const humidityPercent = read(`relative_humidity_${pressureHPa}hPa`);
+    // Unavailable values (including below-ground model levels) are not zero readings.
+    if (altitudeMeters === undefined || temperatureC === undefined || windSpeedKmh === undefined ||
+      windDirectionDeg === undefined || humidityPercent === undefined) return [];
+    return [{ pressureHPa, altitudeMeters, temperatureC, windSpeedKmh, windDirectionDeg, humidityPercent }];
   });
-  return bestIndex;
-};
+}
 
-const fetchAtmosphericProfile = async (lat: number, lon: number): Promise<AtmosphericLevel[]> => {
-  const variables = PRESSURE_LEVELS_HPA.flatMap((level) => [
-    `temperature_${level}hPa`,
-    `wind_speed_${level}hPa`,
-    `wind_direction_${level}hPa`,
-    `relative_humidity_${level}hPa`,
-    `geopotential_height_${level}hPa`,
-  ]);
-
-  const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&hourly=${variables.join(',')}&forecast_days=1&timezone=auto`;
-  const response = await fetch(url);
-  if (!response.ok) {
-    throw new Error('Failed to fetch atmospheric profile data');
-  }
-
-  const data = (await response.json()) as OpenMeteoPressureResponse;
-  const index = nearestHourIndex(data.hourly.time);
-
-  const readValue = (key: string): number => {
-    const series = data.hourly[key];
-    const value = Array.isArray(series) ? series[index] : undefined;
-    return typeof value === 'number' ? value : 0;
+const powerDate = (date: Date) => date.toISOString().slice(0, 10).replaceAll('-', '');
+async function fetchNASAWeather(lat: number, lon: number, signal?: AbortSignal): Promise<NASAWeatherData | undefined> {
+  const end = new Date(), start = new Date(end);
+  start.setUTCDate(start.getUTCDate() - 3);
+  const fields = ['T2M', 'RH2M', 'WS10M', 'WD10M', 'PRECTOTCORR', 'PS'];
+  const url = new URL('https://power.larc.nasa.gov/api/temporal/hourly/point');
+  url.search = new URLSearchParams({
+    parameters: fields.join(','), community: 'RE', longitude: String(lon), latitude: String(lat),
+    start: powerDate(start), end: powerDate(end), format: 'JSON', 'time-standard': 'UTC',
+  }).toString();
+  const payload = record(await fetchJson(url.toString(), signal, 8000));
+  const parameter = record(record(payload.properties).parameter);
+  const valid = (v: unknown): v is number => finiteNumber(v) && v > -900;
+  const timestamps = [...new Set(fields.flatMap(k => Object.keys(record(parameter[k]))))]
+    .filter(ts => /^\d{10}$/.test(ts) && fields.some(key => valid(record(parameter[key])[ts]))).sort();
+  const timestamp = timestamps.at(-1);
+  if (!timestamp) return undefined;
+  const value = (key: string) => {
+    const v = record(parameter[key])[timestamp];
+    return valid(v) ? v : undefined;
   };
-
-  return PRESSURE_LEVELS_HPA.map((level) => ({
-    pressureHPa: level,
-    altitudeMeters: readValue(`geopotential_height_${level}hPa`),
-    temperatureC: readValue(`temperature_${level}hPa`),
-    windSpeedKmh: readValue(`wind_speed_${level}hPa`),
-    windDirectionDeg: readValue(`wind_direction_${level}hPa`),
-    humidityPercent: readValue(`relative_humidity_${level}hPa`),
-  })).sort((a, b) => b.pressureHPa - a.pressureHPa);
-};
-
-export const fetchWeather = async (lat: number, lon: number): Promise<WeatherData> => {
-  const currentUrl = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,precipitation,surface_pressure,wind_speed_10m,wind_direction_10m,cloud_cover,weather_code,is_day&daily=temperature_2m_max&timezone=auto`;
-
-  const [currentResult, nasaResult, atmosphereResult] = await Promise.allSettled([
-    fetch(currentUrl),
-    fetchNASAWeather(lat, lon),
-    fetchAtmosphericProfile(lat, lon),
-  ]);
-
-  if (currentResult.status === 'rejected' || !currentResult.value.ok) {
-    throw new Error('Failed to fetch Open-Meteo weather data');
-  }
-
-  const current = (await currentResult.value.json()) as OpenMeteoCurrentResponse;
-
-  const weatherData: WeatherData = {
-    latitude: lat,
-    longitude: lon,
-    current: current.current,
-    daily: current.daily,
-    atmosphere: atmosphereResult.status === 'fulfilled' ? atmosphereResult.value : [],
-    nasa: nasaResult.status === 'fulfilled' ? nasaResult.value : undefined,
+  return {
+    temperature_2m: value('T2M'), relative_humidity_2m: value('RH2M'),
+    wind_speed_10m: value('WS10M'), wind_direction_10m: value('WD10M'),
+    precipitation: value('PRECTOTCORR'), surface_pressure: value('PS'),
+    timestamp,
   };
+}
 
-  return weatherData;
-};
+async function fetchAtmosphere(lat: number, lon: number, signal?: AbortSignal): Promise<AtmosphericLevel[]> {
+  const variables = PRESSURE_LEVELS.flatMap(level => [
+    `temperature_${level}hPa`, `wind_speed_${level}hPa`, `wind_direction_${level}hPa`,
+    `relative_humidity_${level}hPa`, `geopotential_height_${level}hPa`,
+  ]);
+  const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&hourly=${variables.join(',')}&forecast_days=1&timezone=GMT`;
+  return parsePressureProfile(await fetchJson(url, signal, 8000));
+}
 
-export const searchCity = async (name: string): Promise<CitySearchResult | null> => {
-  const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(name)}&count=1&language=en&format=json`;
-  const response = await fetch(url);
-  if (!response.ok) {
-    throw new Error('Failed to search city');
+export async function fetchWeather(lat: number, lon: number, signal?: AbortSignal): Promise<WeatherData> {
+  if (!finiteNumber(lat) || !finiteNumber(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
+    throw new Error('Invalid coordinates');
   }
-  const data = (await response.json()) as { results?: CitySearchResult[] };
-  if (data.results && data.results.length > 0) {
-    return data.results[0];
-  }
-  return null;
-};
+  const query = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=${CURRENT_FIELDS.join(',')}&daily=temperature_2m_max&timezone=auto`;
+  const [main, nasa, atmosphere] = await Promise.allSettled([
+    fetchJson(query, signal), fetchNASAWeather(lat, lon, signal), fetchAtmosphere(lat, lon, signal),
+  ]);
+  if (signal?.aborted) throw signal.reason;
+  if (main.status === 'rejected') throw new Error('Unable to load current weather. Please try again.');
+  const payload = record(main.value), current = parseCurrent(payload.current);
+  const daily = record(payload.daily), times = Array.isArray(daily.time) ? daily.time : [];
+  const temperatures = Array.isArray(daily.temperature_2m_max) ? daily.temperature_2m_max : [];
+  const rows = times.flatMap((time, index) => typeof time === 'string'
+    ? [{ time, temp: finiteNumber(temperatures[index]) ? temperatures[index] as number : null }]
+    : []);
+  const elevation = finiteNumber(payload.elevation) ? payload.elevation : null;
+  return {
+    latitude: lat, longitude: lon, current, modelElevationMeters: elevation,
+    daily: { time: rows.map(row => row.time), temperature_2m_max: rows.map(row => row.temp) },
+    atmosphere: atmosphere.status === 'fulfilled' ? atmosphere.value.filter(level => elevation === null || level.altitudeMeters >= elevation) : [],
+    nasa: nasa.status === 'fulfilled' ? nasa.value : undefined,
+    timezone: typeof payload.timezone === 'string' ? payload.timezone : 'Unknown',
+    observedAt: localTimestampToUtc(record(payload.current).time, payload.utc_offset_seconds),
+    fetchedAt: Date.now(),
+  };
+}
+
+export async function searchLocations(name: string, signal?: AbortSignal): Promise<Location[]> {
+  const query = name.trim();
+  if (!query) return [];
+  const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(query)}&count=5&language=en&format=json`;
+  const payload = record(await fetchJson(url, signal));
+  if (!Array.isArray(payload.results)) return [];
+  return payload.results.flatMap(item => {
+    const p = record(item);
+    if (typeof p.name !== 'string' || !finiteNumber(p.latitude) || !finiteNumber(p.longitude)) return [];
+    const label = [...new Set([p.name, p.admin1, p.country].filter((v): v is string => typeof v === 'string' && !!v))].join(', ');
+    return [{ lat: p.latitude, lon: p.longitude, label }];
+  });
+}

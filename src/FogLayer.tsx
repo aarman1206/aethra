@@ -17,5 +17,6 @@ export default function FogLayer({ weatherData }: FogLayerProps) {
 
   const density = 0.012 + Math.min(humidity / 100, 1) * 0.028;
 
-  return <fogExp2 attach="fog" color="#93a5b8" density={density} />;
+  return <fogExp2 attach="fog" args={["#93a5b8", density]} />;
 }
+

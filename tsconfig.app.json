@@ -6,6 +6,7 @@
     "module": "esnext",
     "types": ["vite/client", "three"],
     "skipLibCheck": true,
+    "strict": true,
     "baseUrl": ".",
     "paths": {
       "three": ["node_modules/@types/three/index.d.ts"],
@@ -28,3 +29,4 @@
   },
   "include": ["src"]
 }
+

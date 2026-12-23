@@ -1,9 +1,10 @@
-import { Line, Text } from '@react-three/drei';
+import { Line } from '@react-three/drei';
+import SceneLabel from './SceneLabel';
 import * as THREE from 'three';
 
 export default function ScientificBoundingBox() {
   const size = 44;
-  const height = 8;
+  const height = 25;
   const half = size / 2;
   const color = new THREE.Color('#00e5ff');
 
@@ -44,17 +45,18 @@ export default function ScientificBoundingBox() {
       ))}
 
       {/* Axis Labels */}
-      <Text position={[-half - 1, height, -half]} fontSize={0.55} color="#00e5ff" anchorX="right" anchorY="middle">
-        Z-AXIS
-      </Text>
-      <Text position={[half + 1, 0, half]} fontSize={0.55} color="#00e5ff" anchorX="left" anchorY="middle">
-        +Y
-      </Text>
-      <Text position={[-half, height + 0.5, -half]} fontSize={0.55} color="#00e5ff" anchorX="center" anchorY="bottom">
+      <SceneLabel position={[-half - 1, height, -half]} fontSize={0.55} color="#00e5ff" anchorX="right" anchorY="middle">
+        ALTITUDE (+Y)
+      </SceneLabel>
+      <SceneLabel position={[half + 1, 0, half]} fontSize={0.55} color="#00e5ff" anchorX="left" anchorY="middle">
+        +X / +Z
+      </SceneLabel>
+      <SceneLabel position={[-half, height + 0.5, -half]} fontSize={0.55} color="#00e5ff" anchorX="center" anchorY="bottom">
         ATMOS MODEL
-      </Text>
+      </SceneLabel>
       
       {/* Basemap is the primary spatial reference; the frame only marks model bounds. */}
     </group>
   );
 }
+

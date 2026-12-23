@@ -4,6 +4,7 @@
 // thresholds. Reference: https://open-meteo.com/en/docs (WMO Weather code)
 
 export type PhenomenonCategory =
+  | 'unknown'
   | 'clear'
   | 'cloudy'
   | 'fog'
@@ -53,7 +54,7 @@ const WMO_CODE_TABLE: Record<number, PhenomenonInfo> = {
 };
 
 export function classifyWeatherCode(code: number): PhenomenonInfo {
-  return WMO_CODE_TABLE[code] ?? { category: 'clear', label: 'Unknown' };
+  return WMO_CODE_TABLE[code] ?? { category: 'unknown', label: 'Unknown' };
 }
 
 export const isRainy = (category: PhenomenonCategory) =>
@@ -69,3 +70,4 @@ export const isFoggy = (category: PhenomenonCategory) => category === 'fog';
 export const isCloudy = (category: PhenomenonCategory) => category === 'cloudy';
 
 export const isClear = (category: PhenomenonCategory) => category === 'clear';
+
