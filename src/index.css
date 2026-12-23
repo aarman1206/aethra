@@ -78,3 +78,12 @@ a{color:#b9e6ff}
 .ui-layer:has(.field-readout) .topbar,.ui-layer:has(.field-readout) .view-switch{background:rgba(13,32,34,.89)}
 .ui-layer:has(.field-readout) .view-switch{padding:4px;border-radius:10px}
 @media(max-width:640px){.field-readout{bottom:50px}.field-readout h2{font-size:46px}.field-control{margin-top:9px}}
+.ui-layer:has(.field-readout) .view-switch{position:absolute;right:clamp(16px,3vw,52px);bottom:clamp(48px,7vh,90px);z-index:4}
+@media(max-width:740px){
+  .ui-layer:has(.field-readout) .view-switch{bottom:34px;left:12px;right:auto}
+  .field-readout{bottom:98px;left:16px}
+}
+@media(max-height:520px){
+  .field-readout h2{font-size:33px;margin:4px 0}
+  .field-control{margin-top:6px}
+}
