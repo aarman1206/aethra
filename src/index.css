@@ -67,3 +67,23 @@ a{color:#b9e6ff}
 .spin{animation:spin 1s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
 @media(max-width:640px){.ui-layer{padding:8px}.topbar{gap:8px;padding:8px}.subtitle{display:none}.search{order:3;flex-basis:100%;max-width:none}.search-results{top:130px}.loading-notice{top:200px}.view-switch{padding:5px}.view-switch button{font-size:.72rem;padding:6px}.attribution{font-size:.6rem}.nav-panel{width:min(390px,100vw);padding:12px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:0s!important;transition:none!important}}
+.field-readout{position:absolute;left:clamp(20px,4.7vw,88px);bottom:clamp(42px,7vh,90px);color:#f8f4e7;text-shadow:0 2px 14px #14201be6;z-index:2}
+.ui-layer:has(.field-readout){background:linear-gradient(to top,rgba(9,25,28,.67),transparent 34%);--accent:#afd7c2;--line:#bacfc22e}
+.field-readout h2{font:normal clamp(40px,6.4vw,100px)/1.05 Georgia,serif;letter-spacing:-.055em;margin:9px 0}
+.field-kicker{text-transform:uppercase;letter-spacing:.21em;font-size:10px;font-weight:750;display:flex;align-items:center;gap:9px}
+.field-kicker span{width:21px;height:2px;background:#dfbd73}
+.field-info{font-size:clamp(12px,1vw,16px);color:#ecede4}
+.field-control{margin-top:16px;display:flex;width:fit-content;align-items:center;gap:12px;background:#102526dd;border:1px solid #bcd0c647;backdrop-filter:blur(12px);border-radius:7px;padding:3px 6px 3px 12px;color:#d2dfd6;font-size:.78rem;text-shadow:none}
+.field-control select{border:0;background:#263e3c;color:#fff}
+.ui-layer:has(.field-readout) .topbar,.ui-layer:has(.field-readout) .view-switch{background:rgba(13,32,34,.89)}
+.ui-layer:has(.field-readout) .view-switch{padding:4px;border-radius:10px}
+@media(max-width:640px){.field-readout{bottom:50px}.field-readout h2{font-size:46px}.field-control{margin-top:9px}}
+.ui-layer:has(.field-readout) .view-switch{position:absolute;right:clamp(16px,3vw,52px);bottom:clamp(48px,7vh,90px);z-index:4}
+@media(max-width:740px){
+  .ui-layer:has(.field-readout) .view-switch{bottom:34px;left:12px;right:auto}
+  .field-readout{bottom:98px;left:16px}
+}
+@media(max-height:520px){
+  .field-readout h2{font-size:33px;margin:4px 0}
+  .field-control{margin-top:6px}
+}

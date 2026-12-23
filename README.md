@@ -4,7 +4,7 @@
 
 [Live demo](https://aarman1206.github.io/aethra/) · [Contribute](CONTRIBUTING.md) · [Report an issue](https://github.com/aarman1206/aethra/issues) · [MIT License](LICENSE)
 
-Aethra is a browser-based educational weather explorer built with React, TypeScript, Three.js and WebAssembly. Search a city or coordinates, or choose to share your approximate device location, then switch between a global Earth view and a detailed local atmospheric scene.
+Aethra is a browser-based educational weather explorer built with React, TypeScript, Three.js and WebAssembly. Search a city or coordinates, or choose to share your approximate device location, then explore the globe, local atmospheric layers, or the North Sound coastal field station.
 
 ## Features
 
@@ -15,6 +15,12 @@ Aethra is a browser-based educational weather explorer built with React, TypeScr
 - Current conditions, daily maximum-temperature forecast, and separate NASA POWER readings.
 - Configurable automatic refresh, adaptive rendering quality, reduced-motion support and a data-only fallback.
 - Explicit geolocation permission, location disambiguation, stale-data messaging and resilient optional-provider requests.
+
+## North Sound field station
+
+The opening scene streams an original lighthouse and keeper’s cottage in glTF binary format, a basalt texture and a water normal map from the same deployment. Orbit the headland and switch between fair weather, a squall, snow and night. Searching a location applies its current weather to the fictional coastline. The atmospheric view and globe remain available through the view selector.
+
+Water reflects the surrounding scene. Wind drives a constrained windsock, grass movement and precipitation drift. The quality control changes terrain resolution, vegetation density, reflections and precipitation budget. The scene illustrates weather conditions on an authored landscape. The GLB can be regenerated with `node scripts/build-station.mjs`.
 
 ## Getting started
 
@@ -53,6 +59,7 @@ flowchart TD
     API --> OM[Open-Meteo]
     API --> NASA[NASA POWER]
     App --> Scene[WeatherScene]
+    Scene --> Coast[Coastal field station]
     Scene --> Globe[Global view]
     Scene --> Local[Lazy-loaded local view]
     Local --> Map[Street or satellite basemap]
