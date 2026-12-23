@@ -18,8 +18,12 @@ test('search, local scene, controls and refresh use the selected coordinates',as
   await page.route('https://tile.openstreetmap.org/**',route=>{tileRequests++;return route.fulfill({contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNQCU79DwADVwHcMoTv0gAAAABJRU5ErkJggg==','base64')});});
   await page.goto('/');
   await expect(page.getByRole('heading',{name:'Aethra'})).toBeVisible();
+  await expect(page.getByText('Simulated coastal conditions')).toBeVisible({timeout:30000});
+  await page.getByLabel('Conditions',{exact:true}).selectOption('squall');
   await page.getByRole('textbox',{name:'City or latitude, longitude'}).fill('Kolkata');
   await page.getByRole('button',{name:'Search location'}).click();
+  await expect(page.getByText('Weather from Kolkata, West Bengal, India')).toBeVisible();
+  await page.getByRole('button',{name:'Local atmosphere'}).click();
   await expect(page.getByRole('button',{name:'Local atmosphere'})).toHaveAttribute('aria-pressed','true');
   await expect(page.locator('canvas')).toBeVisible();
   await expect(page.locator('.scene-fallback:visible')).toHaveCount(0);

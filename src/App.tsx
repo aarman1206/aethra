@@ -2,6 +2,7 @@ import { Component, Suspense, useCallback, useEffect, useRef, useState } from 'r
 import type { FormEvent, ReactNode } from 'react';
 import { Canvas } from '@react-three/fiber';
 import { Search, Loader2, Menu, Navigation } from 'lucide-react';
+import type {Conditions} from './coast/CoastalScene';
 import WeatherScene from './WeatherScene';
 import Legend from './Legend';
 import { useWeather } from './useWeather';
@@ -48,14 +49,17 @@ export default function App() {
   const [mapZoom, setMapZoom] = useState(12);
   const [basemap, setBasemap] = useState<BasemapMode>('streets');
   const [satelliteStatus, setSatelliteStatus] = useState<SatelliteStatus>({loading: false,date:null,failed:false});
-  const [sceneMode, setSceneMode] = useState<SceneMode>('globe');
+  const [sceneMode, setSceneMode] = useState<SceneMode>('coast');
+  const [conditions,setConditions]=useState<Conditions>('fair');
+  const [stationReady,setStationReady]=useState(false);
+  const onReady=useCallback(()=>setStationReady(true),[]);
   const [quality, setQuality] = useState<Quality>(defaultQuality);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [activeCategory, setActiveCategory] = useState<Category>('weather');
   const [recenter, setRecenter] = useState(0);
   const menuButton = useRef<HTMLButtonElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
-  const onSelection = useCallback(() => { setSceneMode('local'); setRecenter(v => v + 1); }, []);
+  const onSelection = useCallback(() => { setSceneMode(mode=>mode==='coast'?'coast':'local'); setConditions('weather'); setRecenter(v => v + 1); }, []);
   const weather = useWeather(realtime, interval, onSelection);
   const {data, location, busy, refreshing, error, results, geoStatus} = weather;
   const [now, setNow] = useState(Date.now());
@@ -126,21 +130,30 @@ export default function App() {
   return <>
     <div className="canvas-container">
       <SceneBoundary>
-        <Canvas frameloop={reducedMotion?"demand":"always"} camera={{position:[0,75,110],fov:42}} dpr={[1,quality==='high'?2:quality==='balanced'?1.5:1]} gl={{antialias:quality!=='low',powerPreference:quality==='low'?'low-power':'default'}} fallback={<div className="scene-fallback">WebGL is unavailable. Weather data remains accessible.</div>}>
+        <Canvas shadows={sceneMode==='coast'&&quality!=='low'} frameloop={reducedMotion?"demand":"always"} camera={{position:[0,75,110],fov:42}} dpr={[1,quality==='high'?2:quality==='balanced'?1.5:1]} gl={{antialias:quality!=='low',powerPreference:quality==='low'?'low-power':'default'}} fallback={<div className="scene-fallback">WebGL is unavailable. Weather data remains accessible.</div>}>
           <Suspense fallback={null}>
-            <WeatherScene weatherData={data} mapCenter={mapCenter} mode={sceneMode} quality={quality} reducedMotion={reducedMotion} atmosphereVariable={atmosphereVariable} showAtmosphere={showAtmosphere} showPhysics={showPhysics} mapZoom={mapZoom} basemap={basemap} onSatelliteStatusChange={setSatelliteStatus} recenter={recenter}/>
+            <WeatherScene conditions={conditions} onReady={onReady} weatherData={data} mapCenter={mapCenter} mode={sceneMode} quality={quality} reducedMotion={reducedMotion} atmosphereVariable={atmosphereVariable} showAtmosphere={showAtmosphere} showPhysics={showPhysics} mapZoom={mapZoom} basemap={basemap} onSatelliteStatusChange={setSatelliteStatus} recenter={recenter}/>
           </Suspense>
         </Canvas>
       </SceneBoundary>
     </div>
     <div className="ui-layer">
       <header className="topbar">
-        <div className="topbar-left"><button ref={menuButton} className="menu-button interactive" aria-label="Open navigation" aria-expanded={drawerOpen} onClick={()=>setDrawerOpen(v=>!v)}><Menu size={20}/></button><div className="brand"><h1>Aethra</h1><div className="subtitle">Weather & atmospheric data</div></div></div>
+        <div className="topbar-left"><button ref={menuButton} className="menu-button interactive" aria-label="Open navigation" aria-expanded={drawerOpen} onClick={()=>setDrawerOpen(v=>!v)}><Menu size={20}/></button><div className="brand"><h1>Aethra</h1><div className="subtitle">Weather observatory</div></div></div>
         <form className="search interactive" onSubmit={submitSearch}><input aria-label="City or latitude, longitude" placeholder="City or coordinates" value={searchInput} onChange={e=>setSearchInput(e.target.value)}/><button type="submit" aria-label="Search location"><Search size={16}/></button></form>
         <button className="location-button interactive" disabled={geoStatus==='requesting'} aria-label="Use my location" title="Use my location" onClick={weather.requestGeolocation}>{geoStatus==='requesting'?<Loader2 className="spin" size={20}/>:<Navigation size={20}/>}</button>
       </header>
       {results.length>0 && <section className="search-results panel interactive" aria-label="Matching locations"><div className="row"><strong>Select a location</strong><button onClick={weather.dismissResults} aria-label="Dismiss matches">×</button></div>{results.map(result=><button key={`${result.lat},${result.lon}`} onClick={()=>void weather.load(result)}>{result.label}</button>)}</section>}
-      {data && <div className="view-switch interactive segmented"><button aria-pressed={sceneMode==='globe'} className={sceneMode==='globe'?'active':''} onClick={()=>setSceneMode('globe')}>Globe</button><button aria-pressed={sceneMode==='local'} className={sceneMode==='local'?'active':''} onClick={()=>setSceneMode('local')}>Local atmosphere</button><button onClick={()=>setRecenter(v=>v+1)}>Recenter</button></div>}
+      <div className="view-switch interactive segmented"><button aria-pressed={sceneMode==='coast'} className={sceneMode==='coast'?'active':''} onClick={()=>setSceneMode('coast')}>Field station</button><button aria-pressed={sceneMode==='globe'} className={sceneMode==='globe'?'active':''} onClick={()=>setSceneMode('globe')}>Globe</button><button disabled={!data} aria-pressed={sceneMode==='local'} className={sceneMode==='local'?'active':''} onClick={()=>setSceneMode('local')}>Local atmosphere</button><button onClick={()=>setRecenter(v=>v+1)}>Recenter</button></div>
+      {sceneMode==='coast' && <section className="field-readout">
+        <div className="field-kicker"><span/> Coastal field station</div>
+        <h2>North Sound</h2>
+        <div className="field-info">{stationReady ? (conditions==='weather' && location ? 'Weather from '+location.label : 'Simulated coastal conditions') : 'Loading station assets…'}</div>
+        <label className="field-control interactive">Conditions <select aria-label="Conditions" value={conditions} onChange={e=>setConditions(e.target.value as Conditions)}>
+          {data && <option value="weather">Selected location</option>}
+          <option value="fair">Fair weather</option><option value="squall">Passing squall</option><option value="snow">Snowfall</option><option value="night">Night watch</option>
+        </select></label>
+      </section>}
       <div className="workspace">
         <div className={`drawer-backdrop interactive ${drawerOpen?'visible':''}`} onClick={closeDrawer}/>
         <aside inert={!drawerOpen} className={`nav-panel interactive ${drawerOpen?'open':''}`} aria-label="Weather navigation" onKeyDown={e=>{if(e.key==='Escape')closeDrawer();}}>
